@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>熱度象限軌跡</title>
+<style>
+:root{
+  color-scheme: dark;
+  --bg:#0f1216; --surface:#14171c; --surface-2:#1b1f26; --line:#262b33; --grid:#20252c;
+  --ink:#e6e8eb; --ink-2:#a9b0ba; --ink-3:#717a86;
+  --accent:#6ea8ff;
+  --q-coldUp:#b8881a; --q-hotUp:#e04452; --q-coldDown:#3d84e6; --q-hotDown:#1d9e68;
+  --up:#ff6b6b; --down:#3ecf8e;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif}
+.wrap{max-width:1280px;margin:0 auto;padding:20px 16px 48px}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 16px;margin-bottom:14px}
+h1{font-size:20px;margin:0;font-weight:700;letter-spacing:.02em}
+.meta{color:var(--ink-3);font-size:12.5px}
+.meta b{color:var(--ink-2);font-weight:500}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.search{position:relative;flex:0 1 280px}
+.search input{width:100%;background:var(--surface-2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px 10px;font:inherit}
+.search input:focus{outline:2px solid var(--accent);outline-offset:-1px}
+.sugg{position:absolute;z-index:5;left:0;right:0;top:calc(100% + 4px);background:var(--surface-2);border:1px solid var(--line);border-radius:8px;max-height:280px;overflow:auto;display:none}
+.sugg button{display:flex;width:100%;justify-content:space-between;gap:8px;background:none;border:0;color:var(--ink);padding:7px 10px;font:inherit;text-align:left;cursor:pointer}
+.sugg button:hover,.sugg button.on{background:#252b35}
+.sugg small{color:var(--ink-3)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{background:var(--surface-2);color:var(--ink-2);border:0;padding:7px 12px;font:inherit;cursor:pointer}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed=true]{background:#2a3342;color:var(--ink)}
+.clear{background:none;border:0;color:var(--accent);cursor:pointer;font:inherit;padding:6px 4px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:14px}
+@media (max-width:980px){.grid{grid-template-columns:1fr}}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px}
+.chart{position:relative;padding:10px 6px 4px}
+.chart svg{display:block;width:100%;height:auto}
+.tip{position:absolute;pointer-events:none;background:#0b0d10ee;border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:12.5px;line-height:1.45;white-space:nowrap;display:none;z-index:4}
+.tip b{font-weight:600}
+.tip .k{color:var(--ink-3)}
+.side{padding:14px 14px 10px;display:flex;flex-direction:column;gap:10px;min-height:200px}
+.side h2{font-size:17px;margin:0}
+.side .sub{color:var(--ink-3);font-size:12.5px}
+.empty{color:var(--ink-3);font-size:13px;line-height:1.7}
+.tbl{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums}
+.tbl th{color:var(--ink-3);font-weight:500;text-align:right;padding:5px 4px;border-bottom:1px solid var(--line)}
+.tbl th:first-child,.tbl td:first-child{text-align:left}
+.tbl td{padding:5px 4px;text-align:right;border-bottom:1px solid var(--grid)}
+.qtag{display:inline-flex;align-items:center;gap:5px;color:var(--ink-2)}
+.qtag i{width:8px;height:8px;border-radius:50%;display:inline-block}
+.up{color:var(--up)} .down{color:var(--down)}
+.lists{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}
+@media (max-width:760px){.lists{grid-template-columns:1fr}}
+.list{padding:12px 14px}
+.list h3{font-size:14.5px;margin:0 0 2px;display:flex;align-items:center;gap:7px}
+.list h3 i{width:9px;height:9px;border-radius:50%}
+.list .sub{color:var(--ink-3);font-size:12px;margin-bottom:8px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{background:var(--surface-2);border:1px solid var(--line);color:var(--ink);border-radius:999px;padding:4px 10px;font:inherit;font-size:12.5px;cursor:pointer}
+.chip:hover{border-color:#3a4350}
+.chip small{color:var(--ink-3);margin-left:4px}
+.chip.sel{border-color:var(--accent);background:#1d2a3f}
+.note{color:var(--ink-3);font-size:12px;margin-top:16px;line-height:1.7}
+.note a{color:var(--accent)}
+.err{color:#ff8a8a}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>熱度象限軌跡</h1>
+    <span class="meta" id="meta">讀取中…</span>
+  </header>
+
+  <div class="bar">
+    <div class="search">
+      <input id="q" type="search" placeholder="搜尋股名或代號，例如 中華電、2412" autocomplete="off" aria-label="搜尋股票">
+      <div class="sugg" id="sugg" role="listbox"></div>
+    </div>
+    <div class="seg" role="group" aria-label="軌跡密度">
+      <button id="modeDay" aria-pressed="true">每天一點</button>
+      <button id="modeAll" aria-pressed="false">每 10 分鐘</button>
+    </div>
+    <button class="clear" id="clear" hidden>清除選取</button>
+  </div>
+
+  <div class="grid">
+    <div class="card chart" id="chartBox">
+      <svg id="chart" viewBox="0 0 900 560" role="img" aria-label="熱度跟漲跌四象限"></svg>
+      <div class="tip" id="tip"></div>
+    </div>
+    <aside class="card side" id="side">
+      <div class="empty">點圖上任一個點、下面的名單，或用搜尋找一檔股票，就會畫出它最近 10 天在四象限裡怎麼移動。<br><br>
+      空心圈是 10 天前的位置，實心大圈是現在，中間每一點旁邊標日期。</div>
+    </aside>
+  </div>
+
+  <div class="lists" id="lists"></div>
+
+  <p class="note">
+    資料來源：<a href="https://toalpha.tw/news/buzz" target="_blank" rel="noopener">ToAlpha 股市輿情</a>，每 10 分鐘檢查一次，頁面有更新才存一份。
+    象限跟原頁面同一套算法：熱度前 150 檔，比平常 ≥ 1 倍算「熱」，5 日漲跌 ≥ 0 算「在漲」。
+    「每天一點」取每天最後一份。僅供觀察，不是買賣建議。
+  </p>
+</div>
+
+<script>
+const Q = {
+  coldUp:   { label:'比平常冷、在漲', short:'冷・漲', color:'var(--q-coldUp)',   hex:'#b8881a', desc:'沒什麼人在講，5 日在漲' },
+  hotUp:    { label:'比平常熱、在漲', short:'熱・漲', color:'var(--q-hotUp)',    hex:'#e04452', desc:'越漲越多人講' },
+  coldDown: { label:'比平常冷、在跌', short:'冷・跌', color:'var(--q-coldDown)', hex:'#3d84e6', desc:'沒人講，5 日在跌' },
+  hotDown:  { label:'比平常熱、在跌', short:'熱・跌', color:'var(--q-hotDown)',  hex:'#1d9e68', desc:'越跌越多人講' },
+};
+const ORDER = ['coldUp','hotUp','coldDown','hotDown'];
+const W = 900, H = 560, M = { l: 58, r: 20, t: 20, b: 46 };
+const XMIN = Math.log2(1/4), XMAX = Math.log2(16);
+
+const state = { data:null, byCode:new Map(), sel:null, hist:null, mode:'day', yMax:0.19 };
+const $ = (id) => document.getElementById(id);
+const fmtPct = (v, d=1) => v == null ? '–' : (v >= 0 ? '+' : '−') + Math.abs(v*100).toFixed(d) + '%';
+const fmtX = (v) => v == null ? '–' : (v >= 10 ? v.toFixed(0) : v.toFixed(v < 1 ? 2 : 1)) + ' 倍';
+const tpe = (iso) => new Date(new Date(iso).getTime() + 8*3600e3);
+const md = (iso) => { const d = tpe(iso); return `${d.getUTCMonth()+1}/${d.getUTCDate()}`; };
+const mdhm = (iso) => { const d = tpe(iso); return `${d.getUTCMonth()+1}/${d.getUTCDate()} ${String(d.getUTCHours()).padStart(2,'0')}:${String(d.getUTCMinutes()).padStart(2,'0')}`; };
+const sx = (surge) => { const v = Math.min(XMAX, Math.max(XMIN, Math.log2(Math.max(surge, 1e-6)))); return M.l + (v - XMIN) / (XMAX - XMIN) * (W - M.l - M.r); };
+const sy = (d5) => { const v = Math.max(-state.yMax, Math.min(state.yMax, d5)); return M.t + (state.yMax - v) / (2*state.yMax) * (H - M.t - M.b); };
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const svgEl = (tag, attrs={}, text) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; };
+
+async function load() {
+  try {
+    const r = await fetch('/api/latest');
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+    state.data = d;
+    d.points.forEach(p => state.byCode.set(p.code, p));
+    const chart = d.points.filter(p => p.in_chart);
+    const m = Math.max(0.05, ...chart.map(p => Math.abs(p.d5)));
+    state.yMax = Math.min(0.5, Math.ceil(m * 100 / 5) * 5 / 100);
+    renderMeta(); renderChart(); renderLists();
+    const fromHash = decodeURIComponent(location.hash.slice(1));
+    if (fromHash && state.byCode.has(fromHash)) select(fromHash);
+  } catch (e) {
+    $('meta').innerHTML = `<span class="err">讀不到資料：${esc(e.message)}</span>`;
+  }
+}
+
+function renderMeta() {
+  const { snapshot, since, lastLog } = state.data;
+  if (!snapshot) { $('meta').textContent = '還沒有資料，排程第一次跑完就會出現。'; return; }
+  let s = `頁面更新 <b>${mdhm(snapshot.updated_at)}</b>`;
+  if (since) s += ` · 從 <b>${md(since)}</b> 開始記錄`;
+  if (lastLog && lastLog.status === 'error') s += ` · <span class="err">最近一次抓取失敗：${esc(lastLog.message)}</span>`;
+  $('meta').innerHTML = s;
+}
+
+function renderChart() {
+  const svg = $('chart'); svg.innerHTML = '';
+  const x0 = sx(1), y0 = sy(0);
+  // 左上區塊底色
+  svg.append(svgEl('rect', { x:M.l, y:M.t, width:x0-M.l, height:y0-M.t, fill:'#b8881a', 'fill-opacity':0.07 }));
+  // 格線與刻度
+  const g = svgEl('g', { 'font-size':12, fill:'var(--ink-3)' }); svg.append(g);
+  [[1/4,'¼'],[1/2,'½'],[1,'平常'],[2,'2 倍'],[4,'4 倍'],[8,'8 倍'],[16,'16 倍+']].forEach(([v,t]) => {
+    const x = sx(v);
+    g.append(svgEl('line', { x1:x, x2:x, y1:M.t, y2:H-M.b, stroke: v===1 ? '#5b6573' : 'var(--grid)', 'stroke-dasharray': v===1 ? '5 4' : null }));
+    g.append(svgEl('text', { x, y:H-M.b+18, 'text-anchor':'middle' }, t));
+  });
+  const step = state.yMax > 0.3 ? 0.1 : 0.05;
+  for (let v = -state.yMax; v <= state.yMax + 1e-9; v += step) {
+    const vv = Math.round(v*100)/100, y = sy(vv);
+    g.append(svgEl('line', { x1:M.l, x2:W-M.r, y1:y, y2:y, stroke: vv===0 ? '#5b6573' : 'var(--grid)', 'stroke-dasharray': vv===0 ? '5 4' : null }));
+    g.append(svgEl('text', { x:M.l-8, y:y+4, 'text-anchor':'end' }, vv===0 ? '0%' : fmtPct(vv,0)));
+  }
+  g.append(svgEl('text', { x:(M.l+W-M.r)/2, y:H-6, 'text-anchor':'middle', fill:'var(--ink-2)' }, '比平常多幾倍 → 越右越比平常熱(對數刻度)'));
+  const yl = svgEl('text', { x:14, y:(M.t+H-M.b)/2, 'text-anchor':'middle', fill:'var(--ink-2)', transform:`rotate(-90 14 ${(M.t+H-M.b)/2})` }, '5 個交易日漲跌'); g.append(yl);
+
+  // 象限標籤
+  const snap = state.data.snapshot;
+  const cnt = snap ? { coldUp:snap.cold_up, hotUp:snap.hot_up, coldDown:snap.cold_down, hotDown:snap.hot_down } : {};
+  const lab = (k, x, y, anchor) => svg.append(svgEl('text', { x, y, 'text-anchor':anchor, 'font-size':13.5, fill: k==='coldUp' ? '#e3b54a' : 'var(--ink-2)', 'font-weight': k==='coldUp' ? 600 : 400 }, `${Q[k].label} ${cnt[k] ?? 0} 檔`));
+  lab('coldUp', M.l+10, M.t+20, 'start'); lab('hotUp', W-M.r-10, M.t+20, 'end');
+  lab('coldDown', M.l+10, H-M.b-10, 'start'); lab('hotDown', W-M.r-10, H-M.b-10, 'end');
+
+  // 最新一份的所有點
+  const dots = svgEl('g'); svg.append(dots);
+  const maxHeat = Math.max(...state.data.points.filter(p=>p.in_chart).map(p=>p.heat));
+  state.data.points.filter(p => p.in_chart).slice().reverse().forEach(p => {
+    const r = 4 + 12 * Math.sqrt(p.heat / maxHeat);
+    const dim = state.sel && state.sel !== p.code;
+    const c = svgEl('circle', { cx:sx(p.surge), cy:sy(p.d5), r, fill:Q[p.quad].hex, 'fill-opacity': dim ? 0.12 : 0.5, stroke:Q[p.quad].hex, 'stroke-opacity': dim ? 0.25 : 0.9, 'stroke-width':1, style:'cursor:pointer' });
+    c.addEventListener('mousemove', (ev) => showTip(ev, tipHtml(p, '現在')));
+    c.addEventListener('mouseleave', hideTip);
+    c.addEventListener('click', () => select(p.code));
+    dots.append(c);
+  });
+  // 熱度前幾名標名字
+  if (!state.sel) {
+    state.data.points.filter(p => p.in_chart).slice(0, 8).forEach(p => {
+      const r = 4 + 12 * Math.sqrt(p.heat / maxHeat);
+      svg.append(svgEl('text', { x:sx(p.surge)+r+3, y:sy(p.d5)+4, 'font-size':12, fill:'var(--ink-2)', 'pointer-events':'none' }, p.name));
+    });
+  }
+  if (state.sel && state.hist) drawTrail(svg);
+}
+
+function trailPoints() {
+  const pts = (state.hist?.points || []).filter(p => p.surge != null && p.d5 != null);
+  if (state.mode === 'all') return pts;
+  const byDay = new Map();
+  pts.forEach(p => byDay.set(md(p.updated_at), p)); // 每天最後一份
+  return [...byDay.values()];
+}
+
+function drawTrail(svg) {
+  const pts = trailPoints();
+  if (!pts.length) return;
+  const g = svgEl('g'); svg.append(g);
+  const d = pts.map((p,i) => `${i?'L':'M'}${sx(p.surge).toFixed(1)},${sy(p.d5).toFixed(1)}`).join('');
+  g.append(svgEl('path', { d, fill:'none', stroke:'#ffffff', 'stroke-opacity':0.18, 'stroke-width':5, 'stroke-linejoin':'round' }));
+  g.append(svgEl('path', { d, fill:'none', stroke:'var(--ink)', 'stroke-width':2, 'stroke-linejoin':'round', 'stroke-opacity':0.85 }));
+  const lastDayOf = new Map(); pts.forEach((p,i) => lastDayOf.set(md(p.updated_at), i));
+  const labelIdx = new Set(lastDayOf.values());
+  pts.forEach((p, i) => {
+    const first = i === 0, last = i === pts.length - 1;
+    const r = last ? 9 : first ? 7 : (state.mode === 'all' ? 3 : 6);
+    const hex = Q[p.quad]?.hex || '#888';
+    const c = svgEl('circle', { cx:sx(p.surge), cy:sy(p.d5), r, fill: first ? 'var(--surface)' : hex, stroke: first ? hex : '#14171c', 'stroke-width': first ? 2.5 : 2, style:'cursor:default' });
+    const hit = svgEl('circle', { cx:sx(p.surge), cy:sy(p.d5), r: Math.max(r, 9), fill:'transparent' });
+    hit.addEventListener('mousemove', (ev) => showTip(ev, tipHtml(p, mdhm(p.updated_at))));
+    hit.addEventListener('mouseleave', hideTip);
+    g.append(c, hit);
+    if (labelIdx.has(i) || first) {
+      g.append(svgEl('text', { x:sx(p.surge)+r+4, y:sy(p.d5)-r+2, 'font-size':11.5, fill: last ? 'var(--ink)' : 'var(--ink-2)', 'pointer-events':'none', 'font-weight': last ? 600 : 400 }, last ? `${state.hist.name} ${md(p.updated_at)}` : md(p.updated_at)));
+    }
+  });
+}
+
+function tipHtml(p, when) {
+  return `<b>${esc(p.name)}</b> <span class="k">${esc(p.code || state.sel || '')} · ${esc(when)}</span><br>
+  <span class="k">象限</span> ${p.in_chart ? Q[p.quad].label : (Q[p.quad] ? Q[p.quad].label + '(不在前 150 檔)' : '–')}<br>
+  <span class="k">熱度</span> ${(p.heat*100).toFixed(2)}% · <span class="k">比平常</span> ${fmtX(p.surge)}<br>
+  <span class="k">5 日</span> <span class="${p.d5>=0?'up':'down'}">${fmtPct(p.d5)}</span> · <span class="k">當天</span> <span class="${p.d1>=0?'up':'down'}">${fmtPct(p.d1)}</span> · <span class="k">成交值</span> ${fmtX(p.tvx)}`;
+}
+function showTip(ev, html) {
+  const tip = $('tip'), box = $('chartBox').getBoundingClientRect();
+  tip.innerHTML = html; tip.style.display = 'block';
+  let x = ev.clientX - box.left + 14, y = ev.clientY - box.top + 14;
+  if (x + tip.offsetWidth > box.width - 6) x = ev.clientX - box.left - tip.offsetWidth - 14;
+  if (y + tip.offsetHeight > box.height - 6) y = ev.clientY - box.top - tip.offsetHeight - 14;
+  tip.style.left = x + 'px'; tip.style.top = y + 'px';
+}
+function hideTip() { $('tip').style.display = 'none'; }
+
+async function select(code) {
+  state.sel = code; state.hist = null;
+  history.replaceState(null, '', '#' + encodeURIComponent(code));
+  $('clear').hidden = false;
+  renderChart(); renderLists();
+  $('side').innerHTML = `<div class="empty">讀取 ${esc(state.byCode.get(code)?.name || code)} 的紀錄…</div>`;
+  try {
+    const r = await fetch('/api/history?code=' + encodeURIComponent(code) + '&days=10');
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+    if (state.sel !== code) return;
+    state.hist = d;
+    renderChart(); renderSide();
+  } catch (e) {
+    $('side').innerHTML = `<div class="empty err">讀不到紀錄：${esc(e.message)}</div>`;
+  }
+}
+
+function renderSide() {
+  const h = state.hist, now = state.byCode.get(state.sel);
+  const name = h.name || now?.name || state.sel;
+  const days = new Map(); (h.points || []).forEach(p => days.set(md(p.updated_at), p));
+  const rows = [...days.entries()].reverse();
+  const sum = (state.data.summary || []).find(s => s.code === state.sel);
+  let html = `<div><h2>${esc(name)} <span class="sub">${esc(state.sel)}${now?.ind ? ' · ' + esc(now.ind) : ''}</span></h2>`;
+  if (sum) html += `<div class="sub">近 ${sum.days} 天：冷・漲 ${sum.cold_up} 天 · 熱・漲 ${sum.hot_up} · 冷・跌 ${sum.cold_down} · 熱・跌 ${sum.hot_down}${sum.days - sum.cold_up - sum.hot_up - sum.cold_down - sum.hot_down > 0 ? ` · 不在前 150 檔 ${sum.days - sum.cold_up - sum.hot_up - sum.cold_down - sum.hot_down}` : ''}</div>`;
+  html += `</div>`;
+  if (!rows.length) {
+    html += `<div class="empty">還沒有這檔的紀錄。記錄才剛開始，或它最近不在熱度前 300 檔。</div>`;
+  } else {
+    if (rows.length < 3) html += `<div class="empty">記錄才開始沒幾天，軌跡會每天變長。</div>`;
+    html += `<table class="tbl"><thead><tr><th>日期</th><th>象限</th><th>比平常</th><th>5 日</th><th>熱度</th></tr></thead><tbody>`;
+    rows.forEach(([day, p]) => {
+      const q = p.in_chart && Q[p.quad];
+      html += `<tr><td>${day}</td><td><span class="qtag">${q ? `<i style="background:${q.hex}"></i>${q.short}` : '<i style="background:#555"></i>前 150 外'}</span></td><td>${fmtX(p.surge)}</td><td class="${p.d5>=0?'up':'down'}">${fmtPct(p.d5)}</td><td>${(p.heat*100).toFixed(2)}%</td></tr>`;
+    });
+    html += `</tbody></table><div class="sub">每天取最後一份。滑過圖上的點看那一份的細節。</div>`;
+  }
+  $('side').innerHTML = html;
+}
+
+function renderLists() {
+  const box = $('lists'); box.innerHTML = '';
+  const pts = state.data.points.filter(p => p.in_chart);
+  const summ = new Map((state.data.summary || []).map(s => [s.code, s]));
+  const nDays = Math.max(0, ...(state.data.summary || []).map(s => s.days));
+
+  // 1. 近 10 天待在左上最多天
+  const stay = (state.data.summary || []).filter(s => s.cold_up > 0).sort((a,b) => b.cold_up - a.cold_up || b.streak_cold_up - a.streak_cold_up).slice(0, 30);
+  box.append(listCard('coldUp', `近 ${nDays || 10} 天最常待在「比平常冷、在漲」`, '每天取最後一份算一天；小字是天數，括號是到今天連續幾天',
+    stay.map(s => ({ code:s.code, name:s.name, note: `${s.cold_up} 天${s.streak_cold_up ? `(連 ${s.streak_cold_up})` : ''}` })), '還要累積幾天才看得出來。'));
+
+  // 2. 現在四個象限
+  ORDER.forEach(k => {
+    const items = pts.filter(p => p.quad === k).sort((a,b) => k.startsWith('cold') ? a.surge - b.surge : b.surge - a.surge)
+      .map(p => { const s = summ.get(p.code); return { code:p.code, name:p.name, note: `${fmtX(p.surge).replace(' 倍','x')} ${fmtPct(p.d5)}`, isNew: k==='coldUp' && s && s.cold_up === 1 && s.days > 1 }; });
+    box.append(listCard(k, `現在 ${Q[k].label}(${items.length})`, Q[k].desc + '；依比平常排序', items, '目前沒有。'));
+  });
+}
+
+function listCard(k, title, sub, items, emptyText) {
+  const card = document.createElement('section'); card.className = 'card list';
+  card.innerHTML = `<h3><i style="background:${Q[k].hex}"></i>${esc(title)}</h3><div class="sub">${esc(sub)}</div>`;
+  const chips = document.createElement('div'); chips.className = 'chips';
+  if (!items.length) chips.innerHTML = `<span class="empty">${esc(emptyText)}</span>`;
+  items.forEach(it => {
+    const b = document.createElement('button'); b.className = 'chip' + (state.sel === it.code ? ' sel' : '');
+    b.innerHTML = `${esc(it.name)}${it.isNew ? ' 🆕' : ''}<small>${esc(it.note)}</small>`;
+    b.title = it.code; b.addEventListener('click', () => select(it.code));
+    chips.append(b);
+  });
+  card.append(chips); return card;
+}
+
+// 搜尋
+const q = $('q'), sugg = $('sugg'); let hi = 0, matches = [];
+q.addEventListener('input', () => {
+  const t = q.value.trim().toLowerCase(); hi = 0;
+  if (!t || !state.data) { sugg.style.display = 'none'; return; }
+  matches = state.data.points.filter(p => p.code.toLowerCase().startsWith(t) || p.name.toLowerCase().includes(t)).slice(0, 12);
+  sugg.innerHTML = matches.map((p,i) => `<button data-code="${esc(p.code)}" class="${i===hi?'on':''}">${esc(p.name)} <small>${esc(p.code)} · ${p.in_chart ? Q[p.quad].short : '前 150 外'}</small></button>`).join('') || '<div class="empty" style="padding:8px 10px">找不到，可能不在熱度前 300 檔</div>';
+  sugg.style.display = 'block';
+});
+q.addEventListener('keydown', (e) => {
+  if (sugg.style.display !== 'block' || !matches.length) return;
+  if (e.key === 'ArrowDown') { hi = Math.min(matches.length-1, hi+1); e.preventDefault(); }
+  else if (e.key === 'ArrowUp') { hi = Math.max(0, hi-1); e.preventDefault(); }
+  else if (e.key === 'Enter') { pick(matches[hi].code); return; }
+  else if (e.key === 'Escape') { sugg.style.display = 'none'; return; }
+  [...sugg.children].forEach((c,i) => c.classList.toggle('on', i===hi));
+});
+sugg.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) pick(b.dataset.code); });
+document.addEventListener('click', (e) => { if (!e.target.closest('.search')) sugg.style.display = 'none'; });
+function pick(code) { sugg.style.display = 'none'; q.value = ''; select(code); }
+
+$('modeDay').onclick = () => setMode('day');
+$('modeAll').onclick = () => setMode('all');
+function setMode(m) { state.mode = m; $('modeDay').setAttribute('aria-pressed', m==='day'); $('modeAll').setAttribute('aria-pressed', m==='all'); renderChart(); }
+$('clear').onclick = () => { state.sel = null; state.hist = null; history.replaceState(null,'',location.pathname); $('clear').hidden = true; renderChart(); renderLists();
+  $('side').innerHTML = '<div class="empty">點圖上任一個點、下面的名單，或用搜尋找一檔股票，就會畫出它最近 10 天在四象限裡怎麼移動。</div>'; };
+
+load();
+</script>
+</body>
+</html>
