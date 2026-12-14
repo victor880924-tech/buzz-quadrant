@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head><meta charset="utf-8"><title>buzz feed</title></head>
+<body>
+<p id="status">feeding…</p>
+<script>
+// 由 Muse 瀏覽器排程開啟這一頁：抓 toalpha buzz 頁面 HTML，送進 ingest。
+(async () => {
+  const el = document.getElementById('status');
+  try {
+    const r = await fetch('https://toalpha.tw/news/buzz', { credentials: 'omit' });
+    if (!r.ok) throw new Error('fetch toalpha HTTP ' + r.status);
+    const html = await r.text();
+    const r2 = await fetch('/api/ingest', {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: html,
+    });
+    el.textContent = 'INGEST_RESULT:' + (await r2.text());
+  } catch (e) {
+    el.textContent = 'FEED_ERROR:' + e.message;
+  }
+  document.title = el.textContent.slice(0, 120);
+})();
+</script>
+</body>
+</html>
